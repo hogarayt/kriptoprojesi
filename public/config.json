@@ -1,0 +1,15 @@
+{
+  "coins": {
+    "BTC": "Bitcoin", "ETH": "Ethereum", "SOL": "Solana", "BNB": "BNB Chain",
+    "XRP": "Ripple", "HYPE": "Hyperliquid", "SUI": "Sui Network", "ZEC": "Zcash",
+    "TAO": "Bittensor", "NEAR": "NEAR Protocol", "ENA": "Ethena"
+  },
+  "feeds": {
+    "CoinDesk": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+    "Cointelegraph": "https://cointelegraph.com/rss",
+    "Decrypt": "https://decrypt.co/feed"
+  },
+  "xAccounts": ["binance", "WuBlockchain", "lookonchain", "solana", "ethereum",
+    "SuiNetwork", "Zcash", "HyperliquidX", "opentensor", "BNBCHAIN", "Ripple",
+    "ethena_labs", "NEARProtocol"]
+}

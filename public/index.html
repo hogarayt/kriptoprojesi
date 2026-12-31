@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crypto desk</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#eef1f4;--panel:#fff;--ink:#14202e;--mute:#5d6b7a;--line:#cfd6de;--up:#08785a;--down:#c02f45;--pick:#1f4fd1}
+@media(prefers-color-scheme:dark){:root{--bg:#101a29;--panel:#172337;--ink:#e8eef7;--mute:#96a6bc;--line:#2b3b55;--up:#3fd0a0;--down:#ff7588;--pick:#8fb0ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans Condensed",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,main{max-width:1200px;margin:auto;padding:12px 16px}
+header{display:flex;justify-content:space-between;align-items:baseline}
+h1{margin:0;font-size:24px}h2{font-size:17px;margin:20px 0 8px}
+#status,small{color:var(--mute)}
+#flash{background:var(--ink);color:var(--bg);padding:8px 16px;min-height:38px}
+#flash a{color:inherit}
+#coins{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+button{font:inherit;color:inherit;background:var(--panel);border:0;padding:10px 12px;text-align:left;cursor:pointer}
+button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--pick)}
+button b,button strong,button span{display:block}button strong{font-size:22px}
+.up{color:var(--up)}.down{color:var(--down)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
+ul{list-style:none;margin:0;padding:0}li{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li a{color:inherit;text-decoration:none}li a:hover{color:var(--pick)}
+</style>
+</head>
+<body>
+<header><h1>Crypto desk</h1><span id="status" role="status">Connecting to Binance</span></header>
+<div id="flash">Loading headlines</div>
+<main>
+<div id="coins"></div>
+<div class="cols">
+<section><h2 id="nh">Latest news</h2><ul id="news"></ul></section>
+<section><h2 id="th">Latest posts on X</h2><ul id="tweets"></ul></section>
+</div>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const config = await (await fetch("config.json")).json();
+const symbols = Object.keys(config.coins);
+const data = { news: { items: [] }, tweets: { items: [] } };
+let picked = null, flashAt = 0;
+
+const fmt = p => (+p).toLocaleString("en-US", { maximumFractionDigits: p >= 100 ? 2 : 4 });
+const cards = {};
+for (const s of symbols) {
+  const b = document.createElement("button");
+  b.setAttribute("aria-pressed", false);
+  b.innerHTML = "<b></b><strong>…</strong><span>…</span>";
+  b.firstChild.textContent = `${s} ${config.coins[s]}`;
+  b.onclick = () => {
+    picked = picked === s ? null : s;
+    for (const k in cards) cards[k].setAttribute("aria-pressed", k === picked);
+    render("news"); render("tweets");
+  };
+  cards[s] = b; $("coins").append(b);
+}
+
+function price(s, last, pct) {
+  const c = cards[s]; if (!c) return;
+  c.children[1].textContent = "$" + fmt(last);
+  c.children[2].textContent = (pct >= 0 ? "+" : "") + pct.toFixed(2) + "% in 24h";
+  c.children[2].className = pct >= 0 ? "up" : "down";
+}
+
+function connect() {
+  const streams = symbols.map(s => s.toLowerCase() + "usdt@miniTicker").join("/");
+  const ws = new WebSocket("wss://data-stream.binance.vision/stream?streams=" + streams);
+  ws.onopen = () => $("status").textContent = "Live from Binance, USDT pairs";
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data).data;
+    price(d.s.slice(0, -4), d.c, (d.c / d.o - 1) * 100);
+  };
+  ws.onclose = () => { $("status").textContent = "Prices paused, reconnecting"; setTimeout(connect, 3000); };
+}
+connect();
+
+// Tickers match in capitals only, so words like "near" are not counted.
+const mentions = (text, s) => new RegExp(`\\b${s}\\b`).test(text) ||
+  new RegExp(`\\b${config.coins[s].replace(/ (Chain|Network|Protocol)$/, "")}\\b`, s === "NEAR" ? "" : "i").test(text);
+
+function row(item) {
+  const li = document.createElement("li"), a = document.createElement("a"), m = document.createElement("small");
+  a.textContent = item.text;
+  if (/^https:\/\//.test(item.url)) a.href = item.url;
+  a.target = "_blank"; a.rel = "noopener";
+  m.textContent = `${item.source}, ${new Date(item.time).toLocaleString()}`;
+  li.append(a, document.createElement("br"), m);
+  return li;
+}
+
+function render(kind) {
+  const { items, error } = data[kind];
+  const list = items.filter(i => !picked || mentions(i.text, picked)).slice(0, 25);
+  $(kind).replaceChildren(...list.map(row));
+  if (!list.length) $(kind).textContent = error || (picked ? `Nothing recent mentions ${picked}` : "Nothing to show yet");
+}
+
+function flash() {
+  const top = data.news.items.slice(0, 8);
+  if (!top.length) { $("flash").textContent = data.news.error || "No headlines yet"; return; }
+  const item = top[flashAt++ % top.length], a = row(item).firstChild;
+  $("flash").replaceChildren("Flash: ", a);
+}
+
+async function load(kind) {
+  try { data[kind] = await (await fetch("/api/" + kind)).json(); }
+  catch { data[kind].error = "Could not load. Retrying shortly."; }
+  render(kind);
+}
+load("news").then(flash); load("tweets");
+setInterval(() => load("news"), 60000);
+setInterval(() => load("tweets"), 300000);
+setInterval(flash, 6000);
+</script>
+</body>
+</html>
